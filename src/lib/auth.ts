@@ -4,32 +4,33 @@ import { prisma } from "@/lib/prisma";
 
 const DEFAULT_ADMIN_EMAILS = ["tikusjalan54@gmail.com"];
 
-function getConfiguredAdminEmails(): Set<string> | null {
-  const raw = process.env.ADMIN_EMAILS;
-  if (!raw || !raw.trim()) {
-    return null;
+function getConfiguredAdminEmails(): Set<string> {
+  const raw = process.env.ADMIN_EMAILS ?? "";
+  const cleaned = raw.trim().replace(/^["']|["']$/g, "");
+  if (!cleaned) {
+    return new Set();
   }
-  const parsed = raw
-    .split(",")
-    .map((email) => email.trim().toLowerCase())
+  const parsed = cleaned
+    .split(/[\s,;]+/)
+    .map((email) => email.replace(/^["']|["']$/g, "").trim().toLowerCase())
     .filter(Boolean);
-  return parsed.length > 0 ? new Set(parsed) : null;
+  return new Set(parsed);
 }
 
 function resolveRole(email?: string | null, currentRole?: "ADMIN" | "VOTER"): "ADMIN" | "VOTER" {
-  const normalized = email?.trim().toLowerCase();
-  if (!normalized) return currentRole ?? "VOTER";
-
-  const configuredAdmins = getConfiguredAdminEmails();
-  if (configuredAdmins) {
-    return configuredAdmins.has(normalized) ? "ADMIN" : "VOTER";
-  }
-
-  // Fallback jika ADMIN_EMAILS belum terbaca (server belum restart / belum diset di hosting):
-  // pertahankan admin default dan admin yang sudah ada di database.
-  if (DEFAULT_ADMIN_EMAILS.includes(normalized) || currentRole === "ADMIN") {
+  // Jangan pernah menurunkan role ADMIN yang sudah ada saat login ulang
+  if (currentRole === "ADMIN") {
     return "ADMIN";
   }
+
+  const normalized = email?.trim().toLowerCase();
+  if (!normalized) return "VOTER";
+
+  const configuredAdmins = getConfiguredAdminEmails();
+  if (configuredAdmins.has(normalized) || DEFAULT_ADMIN_EMAILS.includes(normalized)) {
+    return "ADMIN";
+  }
+
   return "VOTER";
 }
 
