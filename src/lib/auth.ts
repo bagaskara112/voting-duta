@@ -2,19 +2,35 @@ import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 import { prisma } from "@/lib/prisma";
 
-function getAdminEmails(): Set<string> {
-  const raw = process.env.ADMIN_EMAILS ?? "";
-  return new Set(
-    raw
-      .split(",")
-      .map((email) => email.trim().toLowerCase())
-      .filter(Boolean)
-  );
+const DEFAULT_ADMIN_EMAILS = ["tikusjalan54@gmail.com"];
+
+function getConfiguredAdminEmails(): Set<string> | null {
+  const raw = process.env.ADMIN_EMAILS;
+  if (!raw || !raw.trim()) {
+    return null;
+  }
+  const parsed = raw
+    .split(",")
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
+  return parsed.length > 0 ? new Set(parsed) : null;
 }
 
-function isAdminEmail(email?: string | null): boolean {
-  if (!email) return false;
-  return getAdminEmails().has(email.trim().toLowerCase());
+function resolveRole(email?: string | null, currentRole?: "ADMIN" | "VOTER"): "ADMIN" | "VOTER" {
+  const normalized = email?.trim().toLowerCase();
+  if (!normalized) return currentRole ?? "VOTER";
+
+  const configuredAdmins = getConfiguredAdminEmails();
+  if (configuredAdmins) {
+    return configuredAdmins.has(normalized) ? "ADMIN" : "VOTER";
+  }
+
+  // Fallback jika ADMIN_EMAILS belum terbaca (server belum restart / belum diset di hosting):
+  // pertahankan admin default dan admin yang sudah ada di database.
+  if (DEFAULT_ADMIN_EMAILS.includes(normalized) || currentRole === "ADMIN") {
+    return "ADMIN";
+  }
+  return "VOTER";
 }
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
@@ -53,13 +69,14 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           }
 
           const email = rawEmail.trim().toLowerCase();
-          const assignedRole = isAdminEmail(email) ? "ADMIN" : "VOTER";
 
           const existingUser = await prisma.user.findFirst({
             where: {
               email: { equals: email, mode: "insensitive" },
             },
           });
+
+          const assignedRole = resolveRole(email, existingUser?.role);
 
           const dbUser = existingUser
             ? await prisma.user.update({
@@ -129,7 +146,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           select: { id: true, email: true, role: true, hasVoted: true },
         });
         if (dbUser) {
-          const expectedRole = isAdminEmail(dbUser.email) ? "ADMIN" : "VOTER";
+          const expectedRole = resolveRole(dbUser.email, dbUser.role);
           if (dbUser.role !== expectedRole) {
             await prisma.user.update({
               where: { id: dbUser.id },

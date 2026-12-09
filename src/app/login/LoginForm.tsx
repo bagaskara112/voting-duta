@@ -22,7 +22,7 @@ export default function LoginForm({ error }: LoginFormProps) {
   const [isLoading, setIsLoading] = useState(false);
 
   const errorMessage = error
-    ? AUTH_ERROR_MESSAGES[error] ?? "Gagal masuk dengan akun Google. Silakan coba lagi."
+    ? `${AUTH_ERROR_MESSAGES[error] ?? "Gagal masuk dengan akun Google. Silakan coba lagi."} (Kode: ${error})`
     : null;
 
   const handleGoogleLogin = async () => {
