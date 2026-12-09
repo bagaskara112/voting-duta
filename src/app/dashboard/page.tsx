@@ -6,6 +6,7 @@ import Countdown from "@/components/Countdown/Countdown";
 import LogoutButton from "./LogoutButton";
 import CandidateGrid from "./CandidateGrid";
 import Image from "next/image";
+import Link from "next/link";
 
 export const revalidate = 0; // Don't cache this page (dynamic per user)
 
@@ -69,6 +70,11 @@ export default async function DashboardPage() {
           </div>
           <div className={styles.userInfo}>
             <span className={styles.userName}>{user.name}</span>
+            {user.role === "ADMIN" && (
+              <Link href="/admin" className={styles.logoutButton} style={{ textDecoration: "none" }}>
+                Panel Admin
+              </Link>
+            )}
             <LogoutButton />
           </div>
         </div>

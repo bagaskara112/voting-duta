@@ -2,10 +2,25 @@ import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 import { prisma } from "@/lib/prisma";
 
+function getAdminEmails(): Set<string> {
+  const raw = process.env.ADMIN_EMAILS ?? "";
+  return new Set(
+    raw
+      .split(",")
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+function isAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return getAdminEmails().has(email.trim().toLowerCase());
+}
+
 export const { handlers, signIn, signOut, auth } = NextAuth({
   providers: [
     // ==========================================
-    // Google Provider — untuk voter (pemilih)
+    // Google Provider — untuk voter & admin
     // ==========================================
     Google({
       clientId: process.env.AUTH_GOOGLE_ID!,
@@ -32,51 +47,48 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async signIn({ user, account, profile }) {
       if (account?.provider === "google") {
         try {
-          const email = profile?.email as string;
-          const isAdmin = email === "tikusjalan54@gmail.com";
-          const assignedRole = isAdmin ? "ADMIN" : "VOTER";
+          const rawEmail = profile?.email ?? user.email;
+          if (!rawEmail) {
+            return false;
+          }
 
-          const existingUser = await prisma.user.findUnique({
-            where: { email },
+          const email = rawEmail.trim().toLowerCase();
+          const assignedRole = isAdminEmail(email) ? "ADMIN" : "VOTER";
+
+          const existingUser = await prisma.user.findFirst({
+            where: {
+              email: { equals: email, mode: "insensitive" },
+            },
           });
 
-          if (existingUser) {
-            // Update existing user info
-            await prisma.user.update({
-              where: { email },
-              data: {
-                name: profile?.name || user.name || "User",
-                image: (profile as { picture?: string })?.picture || user.image,
-                role: assignedRole,
-              },
-            });
-          } else {
-            // Create new voter/admin account
-            await prisma.user.create({
-              data: {
-                name: profile?.name || user.name || "User",
-                email: email,
-                googleId: account.providerAccountId,
-                image: (profile as { picture?: string })?.picture || user.image,
-                role: assignedRole,
-                hasVoted: false,
-              },
-            });
-          }
+          const dbUser = existingUser
+            ? await prisma.user.update({
+                where: { id: existingUser.id },
+                data: {
+                  name: profile?.name || user.name || "User",
+                  image: (profile as { picture?: string })?.picture || user.image,
+                  role: assignedRole,
+                },
+              })
+            : await prisma.user.create({
+                data: {
+                  name: profile?.name || user.name || "User",
+                  email,
+                  googleId: account.providerAccountId,
+                  image: (profile as { picture?: string })?.picture || user.image,
+                  role: assignedRole,
+                  hasVoted: false,
+                },
+              });
 
           // Log the login
-          const dbUser = await prisma.user.findUnique({
-            where: { email },
+          await prisma.voteLog.create({
+            data: {
+              userId: dbUser.id,
+              action: "login",
+              description: `${dbUser.name} telah masuk ke sistem.`,
+            },
           });
-          if (dbUser) {
-            await prisma.voteLog.create({
-              data: {
-                userId: dbUser.id,
-                action: "login",
-                description: `${dbUser.name} telah masuk ke sistem.`,
-              },
-            });
-          }
 
           return true;
         } catch (error) {
@@ -93,27 +105,38 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     // jwt: Attach user data to JWT token
     // ==========================================
     async jwt({ token, user, account }) {
-      if (user) {
-        if (account?.provider === "google") {
-          // Fetch user from database
-          const dbUser = await prisma.user.findUnique({
-            where: { email: token.email as string },
+      if (user && account?.provider === "google") {
+        const lookupEmail = (token.email || user.email)?.trim().toLowerCase();
+        if (lookupEmail) {
+          const dbUser = await prisma.user.findFirst({
+            where: {
+              email: { equals: lookupEmail, mode: "insensitive" },
+            },
           });
           if (dbUser) {
             token.id = dbUser.id;
+            token.email = dbUser.email;
             token.role = dbUser.role;
             token.hasVoted = dbUser.hasVoted;
           }
         }
       }
 
-      // Refresh hasVoted status on every request for voters
-      if (token.role === "VOTER" && token.id) {
+      // Sync role with ADMIN_EMAILS & refresh hasVoted on active requests
+      if (token.id) {
         const dbUser = await prisma.user.findUnique({
           where: { id: token.id },
-          select: { hasVoted: true },
+          select: { id: true, email: true, role: true, hasVoted: true },
         });
         if (dbUser) {
+          const expectedRole = isAdminEmail(dbUser.email) ? "ADMIN" : "VOTER";
+          if (dbUser.role !== expectedRole) {
+            await prisma.user.update({
+              where: { id: dbUser.id },
+              data: { role: expectedRole },
+            });
+          }
+          token.role = expectedRole;
           token.hasVoted = dbUser.hasVoted;
         }
       }

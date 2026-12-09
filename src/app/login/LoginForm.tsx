@@ -6,12 +6,28 @@ import styles from "./login.module.css";
 import Link from "next/link";
 import Image from "next/image";
 
-export default function LoginForm() {
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  AccessDenied: "Akses ditolak. Akun Anda tidak diizinkan masuk.",
+  OAuthCallbackError: "Gagal memverifikasi login Google. Silakan coba lagi.",
+  CallbackRouteError: "Terjadi kesalahan saat memproses callback login Google. Silakan coba lagi.",
+  Configuration: "Konfigurasi autentikasi bermasalah. Hubungi administrator.",
+  OAuthSignin: "Gagal memulai login Google. Silakan coba lagi.",
+};
+
+interface LoginFormProps {
+  error?: string;
+}
+
+export default function LoginForm({ error }: LoginFormProps) {
   const [isLoading, setIsLoading] = useState(false);
+
+  const errorMessage = error
+    ? AUTH_ERROR_MESSAGES[error] ?? "Gagal masuk dengan akun Google. Silakan coba lagi."
+    : null;
 
   const handleGoogleLogin = async () => {
     setIsLoading(true);
-    await signIn("google", { callbackUrl: "/dashboard" });
+    await signIn("google", { callbackUrl: "/login" });
   };
 
   return (
@@ -35,6 +51,12 @@ export default function LoginForm() {
         </div>
 
         <div className={styles.content}>
+          {errorMessage && (
+            <div className={styles.errorMessage} style={{ marginBottom: "20px" }}>
+              {errorMessage}
+            </div>
+          )}
+
           <button
             className={styles.googleButton}
             onClick={handleGoogleLogin}

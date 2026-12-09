@@ -1,10 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useSyncExternalStore } from "react";
 import styles from "./admin.module.css";
 import CandidateManager from "./CandidateManager";
 import { Candidate } from "@/generated/prisma";
-import { updateVotingSchedule, toggleVotingStatus, updateMaintenanceSettings, toggleMaintenanceStatus } from "./actions";
+import { updateVotingSchedule, updateMaintenanceSettings, toggleMaintenanceStatus } from "./actions";
+
+const emptySubscribe = () => () => {};
 
 interface LogEntry {
   id: string;
@@ -68,13 +70,11 @@ export default function AdminDashboard({
   const [maintenanceSecret, setMaintenanceSecret] = useState(settings?.maintenanceSecret || "panitia2026");
   const [isUpdatingMaintenance, setIsUpdatingMaintenance] = useState(false);
   const [copiedBypass, setCopiedBypass] = useState(false);
-  const [origin, setOrigin] = useState("");
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      setOrigin(window.location.origin);
-    }
-  }, []);
+  const origin = useSyncExternalStore(
+    emptySubscribe,
+    () => window.location.origin,
+    () => ""
+  );
 
   const handleUpdateSchedule = async () => {
     if (!startTime || !endTime) return alert("Pilih tanggal mulai dan selesai!");
